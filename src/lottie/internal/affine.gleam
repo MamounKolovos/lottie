@@ -6,6 +6,8 @@ pub type Affine {
   Affine(a: Float, b: Float, c: Float, d: Float, e: Float, f: Float)
 }
 
+pub const identity = Affine(a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0)
+
 pub fn multiply(left: Affine, right: Affine) -> Affine {
   Affine(
     a: left.a *. right.a +. left.c *. right.b,
