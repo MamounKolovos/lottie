@@ -10,6 +10,7 @@ import lottie/internal/count.{type MutableCounter}
 import lottie/internal/id
 import lottie/internal/math
 import lottie/internal/port_graph.{type PortGraph}
+import lottie/internal/runtime
 import lustre
 import lustre/attribute.{type Attribute}
 import lustre/effect.{type Effect}
@@ -94,25 +95,6 @@ pub fn insert_dependency(
   todo
 }
 
-// pub type PortKey {
-//   PortKey(id: Int, slot: Slot)
-// }
-
-// pub type Slot {
-//   Frame
-//   Position
-//   AnchorPoint
-//   Scale
-//   Opacity
-//   Rotation
-//   FillColorRed
-//   FillColorGreen
-//   FillColorBlue
-//   FillColorAlpha
-//   Width
-//   Height
-// }
-
 const default_frame_value = 0.0
 
 const default_rotation_value = 0.0
@@ -186,7 +168,6 @@ pub type EvaluatedShapeFill {
   EvaluatedShapeFill(visible: Bool, color: Color)
 }
 
-// every layer has an implicit transform matrix input and output
 pub type Layer {
   DrawableLayer(Drawable)
   UtilityLayer(Utility)
@@ -197,7 +178,8 @@ pub type Drawable {
   ShapeDrawable(Shape)
 }
 
-pub type Composition {
+//NOTE: this has to be opaque, holds all the internals
+pub opaque type Composition {
   Composition(
     width: Float,
     height: Float,
@@ -207,6 +189,7 @@ pub type Composition {
     static_values: Dict(port_graph.Port, PropertyValue),
     nodes: Dict(Int, DependencyNode),
     external_node_id: Int,
+    counter: MutableCounter,
     // TODO: each comp needs a 1 to many of itself to all its precomps
     // if a comp adds a new override this must be reflected in all precomps
     // precomps: Set(Int),
@@ -225,7 +208,11 @@ pub type PreComposition {
 }
 
 pub type Shape {
-  Rectangle(
+  RectangleShape(RectangleNode)
+}
+
+pub type RectangleNode {
+  RectangleNode(
     parent_transform: AffineProperty,
     local_transform: TransformProperty,
     /// readonly
@@ -235,7 +222,6 @@ pub type Shape {
     corner_radius: ScalarProperty,
     fill: ShapeFill,
   )
-  // Rectangle(rotation: ScalarProperty, fill: ShapeFill)
 }
 
 pub type AffineProperty {
@@ -366,8 +352,6 @@ pub type Keyframe(value)
 
 pub fn main() -> Nil {
   // let allocator = id.new_allocator()
-  // let slot_allocator = id.new_allocator()
-  let slot_counter = count.new()
   let counter = count.new()
 
   let subcomp_external_node_id = count.next(counter)
@@ -377,7 +361,7 @@ pub fn main() -> Nil {
   let external_fill_blue = new_port(counter, subcomp_external_node_id)
   let external_fill_alpha = new_port(counter, subcomp_external_node_id)
   let external_node =
-    ExternalNode(
+    Externals(
       composition_frame: ScalarProperty(new_port(
         counter,
         subcomp_external_node_id,
@@ -431,12 +415,13 @@ pub fn main() -> Nil {
       static_values: dict.new(),
       nodes: dict.new(),
       external_node_id: subcomp_external_node_id,
+      counter:,
     )
 
   // let #(rectangle_id, allocator) = id.next(allocator)
   let rectangle_id = count.next(counter)
   let rectangle =
-    Rectangle(
+    RectangleNode(
       parent_transform: new_affine_property(counter, rectangle_id),
       local_transform: new_transform_property(counter, rectangle_id),
       world_transform: new_affine_property(counter, rectangle_id),
@@ -510,8 +495,11 @@ pub fn main() -> Nil {
 
   let sub_comp_nodes =
     dict.from_list([
-      #(subcomp_external_node_id, external_node),
-      #(rectangle_id, LayerNode(DrawableLayer(ShapeDrawable(rectangle)))),
+      #(subcomp_external_node_id, ExternalNode(external_node)),
+      #(
+        rectangle_id,
+        LayerNode(DrawableLayer(ShapeDrawable(RectangleShape(rectangle)))),
+      ),
     ])
 
   let sub_comp =
@@ -526,6 +514,7 @@ pub fn main() -> Nil {
 
   // source
 
+  let counter = count.new()
   let source_comp_external_node_id = count.next(counter)
   // let source_comp_external_frame =
   //   new_port(counter, source_comp_external_node_id)
@@ -534,7 +523,7 @@ pub fn main() -> Nil {
   // let source_comp_external_height =
   //   new_port(counter, source_comp_external_node_id)
   let source_comp_external_node =
-    ExternalNode(
+    Externals(
       composition_frame: ScalarProperty(new_port(
         counter,
         source_comp_external_node_id,
@@ -587,6 +576,7 @@ pub fn main() -> Nil {
       static_values: dict.new(),
       nodes: dict.new(),
       external_node_id: source_comp_external_node_id,
+      counter:,
     )
 
   // let #(precomp1_id, allocator) = id.next(allocator)
@@ -742,7 +732,7 @@ pub fn main() -> Nil {
 
   let source_comp_nodes =
     dict.from_list([
-      #(source_comp_external_node_id, source_comp_external_node),
+      #(source_comp_external_node_id, ExternalNode(source_comp_external_node)),
       #(fill_utility_id, LayerNode(UtilityLayer(fill_utility))),
       #(precomp1_id, LayerNode(DrawableLayer(CompositionDrawable(precomp1)))),
       #(precomp2_id, LayerNode(DrawableLayer(CompositionDrawable(precomp2)))),
@@ -778,40 +768,224 @@ pub fn main() -> Nil {
     ])
 
   // echo source_comp_external_node_id as "source comp external node id"
-  echo #("fill utility id", fill_utility_id)
-  echo #("precomp 1 id", precomp1_id)
-  echo #("precomp 2 id", precomp2_id)
+  // echo #("fill utility id", fill_utility_id)
+  // echo #("precomp 1 id", precomp1_id)
+  // echo #("precomp 2 id", precomp2_id)
 
-  let evaluation = evaluate(source_comp, assets, externals)
+  // let evaluation = evaluate(source_comp, assets, externals)
 
-  echo evaluation.layers
+  // echo evaluation.layers
 
-  let frame = render(source_comp, assets, evaluation.layers)
+  // let frame = render(source_comp, assets, evaluation.layers)
 
   let app = lustre.application(init:, update:, view:)
-  let assert Ok(_) = lustre.start(app, onto: "#app", with: frame)
+  let assert Ok(_) = lustre.start(app, onto: "#app", with: Nil)
 
   Nil
 }
 
 pub type Model {
-  Model(frame: Element(Message))
+  Model(composition: Composition, time: Float)
 }
 
 pub type Message {
-  Nothing
+  Ticked(dt: Float)
 }
 
-fn init(frame: Element(Message)) -> #(Model, Effect(Message)) {
-  #(Model(frame:), effect.none())
+fn init(_args: Nil) -> #(Model, Effect(Message)) {
+  #(Model(composition: spinny_animation(), time: 0.0), runtime.start(Ticked))
 }
 
 fn update(model: Model, message: Message) -> #(Model, Effect(Message)) {
-  #(model, effect.none())
+  case message {
+    Ticked(dt:) -> {
+      let model = Model(..model, time: model.time +. dt *. 20.0)
+      #(model, effect.none())
+    }
+  }
 }
 
 fn view(model: Model) -> Element(Message) {
-  model.frame
+  run(model.composition, dict.new(), model.time)
+}
+
+fn spinny_animation() -> Composition {
+  let #(externals, composition) = new_composition(width: 500.0, height: 500.0)
+
+  let #(red_rect, composition) = add_rectangle(composition)
+  let #(blue_rect, composition) = add_rectangle(composition)
+
+  let composition =
+    composition
+    // red rectangle
+    |> set_vector(red_rect.size, Vector2(100.0, 100.0))
+    |> set_vector(red_rect.local_transform.position, Vector2(100.0, 200.0))
+    |> set_color(red_rect.fill.color, Color(r: 1.0, g: 0.0, b: 0.0, a: 1.0))
+    // blue rectangle
+    |> set_vector(blue_rect.size, Vector2(100.0, 100.0))
+    |> set_vector(blue_rect.local_transform.position, Vector2(300.0, 200.0))
+    |> set_color(blue_rect.fill.color, Color(r: 0.0, g: 0.0, b: 1.0, a: 1.0))
+    // connections
+    |> connect_scalar(
+      from: externals.composition_frame,
+      to: red_rect.local_transform.rotation,
+    )
+    |> connect_scalar(
+      from: red_rect.local_transform.rotation,
+      to: blue_rect.local_transform.position.y,
+    )
+
+  composition
+}
+
+//caller interface WIP
+pub fn run(
+  composition: Composition,
+  assets: Dict(Int, Asset),
+  current_frame current_frame: Float,
+) -> Element(Message) {
+  let assert Ok(ExternalNode(Externals(
+    composition_frame:,
+    composition_width:,
+    composition_height:,
+    ..,
+  ))) = dict.get(composition.nodes, composition.external_node_id)
+
+  let external_values =
+    dict.from_list([
+      #(composition_frame.port, ScalarValue(current_frame)),
+      #(composition_width.port, ScalarValue(composition.width)),
+      #(composition_height.port, ScalarValue(composition.height)),
+    ])
+
+  let evaluation = evaluate(composition, assets, external_values)
+  render(composition, assets, evaluation.layers)
+}
+
+pub fn new_composition(
+  width width: Float,
+  height height: Float,
+) -> #(Externals, Composition) {
+  let counter = count.new()
+  let external_node_id = count.next(counter)
+
+  let externals =
+    Externals(
+      composition_frame: new_scalar_property(counter, external_node_id),
+      composition_width: new_scalar_property(counter, external_node_id),
+      composition_height: new_scalar_property(counter, external_node_id),
+      overrides: VariadicProperty(ports: iv.new()),
+    )
+
+  let dependency_graph =
+    DependencyGraph(port_graph.new() |> port_graph.insert(external_node_id))
+
+  let composition =
+    Composition(
+      width:,
+      height:,
+      layer_tree: LayerTree(layers: []),
+      dependency_graph:,
+      static_values: dict.new(),
+      nodes: dict.from_list([#(external_node_id, ExternalNode(externals))]),
+      external_node_id:,
+      counter:,
+    )
+
+  #(externals, composition)
+}
+
+pub fn add_rectangle(
+  composition: Composition,
+) -> #(RectangleNode, Composition) {
+  let id = count.next(composition.counter)
+
+  let rectangle =
+    RectangleNode(
+      parent_transform: new_affine_property(composition.counter, id),
+      local_transform: new_transform_property(composition.counter, id),
+      world_transform: new_affine_property(composition.counter, id),
+      opacity: new_scalar_property(composition.counter, id),
+      size: new_vector_property(composition.counter, id),
+      corner_radius: new_scalar_property(composition.counter, id),
+      fill: ShapeFill(
+        visible: True,
+        color: new_color_property(composition.counter, id),
+      ),
+    )
+
+  let composition = {
+    let layer_tree = LayerTree(layers: [id, ..composition.layer_tree.layers])
+    let dependency_graph =
+      DependencyGraph(port_graph.insert(composition.dependency_graph.graph, id))
+    let nodes =
+      dict.insert(
+        composition.nodes,
+        id,
+        LayerNode(DrawableLayer(ShapeDrawable(RectangleShape(rectangle)))),
+      )
+
+    Composition(..composition, layer_tree:, dependency_graph:, nodes:)
+  }
+
+  #(rectangle, composition)
+}
+
+pub fn set_color(
+  composition: Composition,
+  property: ColorProperty,
+  value: Color,
+) -> Composition {
+  composition
+  |> set_scalar(property.r, value.r)
+  |> set_scalar(property.g, value.g)
+  |> set_scalar(property.b, value.b)
+  |> set_scalar(property.a, value.a)
+}
+
+pub fn set_vector(
+  composition: Composition,
+  property: VectorProperty,
+  value: Vector2,
+) -> Composition {
+  composition
+  |> set_scalar(property.x, value.x)
+  |> set_scalar(property.y, value.y)
+}
+
+pub fn set_scalar(
+  composition: Composition,
+  property: ScalarProperty,
+  value: Float,
+) -> Composition {
+  let static_values =
+    dict.insert(composition.static_values, property.port, ScalarValue(value))
+  Composition(..composition, static_values:)
+}
+
+pub fn connect_vector(
+  composition: Composition,
+  from output: VectorProperty,
+  to input: VectorProperty,
+) -> Composition {
+  composition
+  |> connect_scalar(output.x, input.x)
+  |> connect_scalar(output.y, input.y)
+}
+
+pub fn connect_scalar(
+  composition: Composition,
+  from output: ScalarProperty,
+  to input: ScalarProperty,
+) -> Composition {
+  let dependency_graph =
+    DependencyGraph(port_graph.connect(
+      composition.dependency_graph.graph,
+      from: output.port,
+      to: input.port,
+    ))
+
+  Composition(..composition, dependency_graph:)
 }
 
 fn new_affine_property(counter: MutableCounter, node: Int) -> AffineProperty {
@@ -1005,17 +1179,24 @@ fn affine_to_attribute(affine: Affine) -> Attribute(message) {
   attribute.attribute("transform", value)
 }
 
+//TODO: realistically i can collapse all the "layer" variants into this top level dependency node type
+// the only argument for grouping them would be for layers or something so that they can all share the same de-duplicated resolution logic
+// would only need to resolve parent_transform, local_transform, and world_transform once instesad of duplicating it across all branches
 pub type DependencyNode {
   // ExternalNode(externals: Set(port_graph.Port))
   // externals can be current frame, width, height
   // mouse position, audio level, etc
-  ExternalNode(
+  ExternalNode(external: Externals)
+  LayerNode(layer: Layer)
+}
+
+pub type Externals {
+  Externals(
     composition_frame: ScalarProperty,
     composition_width: ScalarProperty,
     composition_height: ScalarProperty,
     overrides: VariadicProperty,
   )
-  LayerNode(layer: Layer)
 }
 
 // fill layer color outputs to shape 1 and shape 2 color input
@@ -1029,6 +1210,7 @@ pub type DependencyNode {
 
 //TODO: this should take in a composition not a dependency graph
 //TODO: could do some type of use + callback magic to not have to pass the dependency graph + evaluation into every resolve call
+//TODO: figure out why connections dont work if a static value isnt explicitly sent on the output
 fn evaluate(
   composition: Composition,
   assets: Dict(Int, Asset),
@@ -1062,7 +1244,7 @@ fn evaluate(
                   case layer {
                     ShapeDrawable(shape) ->
                       case shape {
-                        Rectangle(
+                        RectangleShape(RectangleNode(
                           parent_transform:,
                           local_transform:,
                           world_transform:,
@@ -1070,7 +1252,7 @@ fn evaluate(
                           corner_radius:,
                           opacity:,
                           fill:,
-                        ) -> {
+                        )) -> {
                           let #(parent_transform, evaluation) =
                             resolve_affine(
                               parent_transform,
@@ -1166,12 +1348,12 @@ fn evaluate(
                       let assert Ok(CompositionAsset(subcomp)) =
                         dict.get(assets, reference_id)
                         as "precomp reference id does not point to a valid comp"
-                      let assert Ok(ExternalNode(
+                      let assert Ok(ExternalNode(Externals(
                         composition_frame:,
                         composition_width:,
                         composition_height:,
                         overrides: external_overrides,
-                      )) = dict.get(subcomp.nodes, subcomp.external_node_id)
+                      ))) = dict.get(subcomp.nodes, subcomp.external_node_id)
                         as "external node could not be found in the subcomp's node registry"
 
                       // pull in all precomp override values before transferring them over to the subcomp
@@ -1406,7 +1588,7 @@ fn resolve_transform(
         skew -> affine.multiply(affine.skew(skew, skew_axis), aff)
       }
     }
-    |> affine.multiply(affine.rotation(math.to_radians(rotation)), _)
+    |> affine.multiply(affine.rotation(rotation), _)
     |> affine.multiply(affine.translation(position.x, position.y), _)
 
   #(affine, evaluation)
